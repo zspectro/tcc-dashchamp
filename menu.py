@@ -90,7 +90,6 @@ def _html_card_noticia(noticia: dict, indice: int, quantidade: int) -> str:
         background: #ffffff;
         margin: 0;
         padding: 0;
-        font-family: 'Poppins', sans-serif;
         overflow: hidden;
       }}
     .dash-noticia-card * {{ box-sizing: border-box; }}
@@ -193,13 +192,24 @@ def _mostrar_carrossel_do_tema(noticias: list[dict], numero_aba: int) -> None:
 
 
 def mostrar_menu():
+    with st.container(horizontal=True, horizontal_alignment="distribute"):
+        st.button(
+            "Perfil", icon=":material/person:", help="Abrir perfil",
+            key="perfil_button", on_click=_ir_para_tela, args=("perfil",),
+        )
+        st.button(
+            "Sobre", icon=":material/info:", help="Sobre o DashChamp",
+            key="sobre_button", on_click=_ir_para_tela, args=("sobre",),
+        )
+
     col1, col2, col3 = st.columns([1, 2, 1], gap="xlarge")
 
     with col1:
         with st.container(key="container1", height=600):
-            dados_tabela, erro_tab = fazer_requisicao(
-                "/competitions/BSA/standings", api_key
-            )
+            with st.spinner("Carregando classificação..."):
+                dados_tabela, erro_tab = fazer_requisicao(
+                    "/competitions/BSA/standings", api_key
+                )
 
             if erro_tab:
                 st.error(erro_tab)
@@ -242,20 +252,10 @@ def mostrar_menu():
                         ),
                     },
                     hide_index=True,
-                    use_container_width=True,
+                    width="stretch",
                 )
             else:
                 st.info("Tabela de classificação não disponível no momento.")
-
-        esquerda, centro, direita = st.columns([1, 4, 1])
-        with centro:
-            st.button(
-                "Perfil",
-                key="perfil_button",
-                wrap=True,
-                on_click=_ir_para_tela,
-                args=("perfil",),
-            )
 
     with col2:
         with st.container(key="container2", height=600):
@@ -267,7 +267,8 @@ def mostrar_menu():
 
             with st.container(key="inside-container"):
                 try:
-                    temas = obter_noticias_por_tema()
+                    with st.spinner("Carregando notícias..."):
+                        temas = obter_noticias_por_tema()
                 except RequestException as erro:
                     st.warning(
                         "Não foi possível carregar as notícias da Agência"
@@ -308,16 +309,6 @@ def mostrar_menu():
                         with aba:
                             _mostrar_carrossel_do_tema(noticias, numero)
 
-        esquerda, centro, direita = st.columns([1, 1, 1])
-        with centro:
-            st.button(
-                "Salas",
-                key="sala_button",
-                wrap=True,
-                on_click=_ir_para_tela,
-                args=("salas",),
-            )
-
     with col3:
         with st.container(key="container3", height=600):
             st.markdown(
@@ -347,11 +338,5 @@ def mostrar_menu():
                             unsafe_allow_html=True,
                         )
 
-        esquerda, centro, direita = st.columns([1, 3, 1])
-        with centro:
-            st.button(
-                "Sobre",
-                key="sobre_button",
-                on_click=_ir_para_tela,
-                args=("sobre",),
-            )
+    with st.container(horizontal=True, horizontal_alignment="center"):
+        st.button("Salas", key="sala_button", on_click=_ir_para_tela, args=("salas",))

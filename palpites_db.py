@@ -4,6 +4,35 @@ from google.cloud import firestore
 
 
 PALPITES = ("mandante", "empate", "visitante")
+_CAMPO_CONFIRMACAO = "palpitesConfirmadosEm"
+# Identificadores dos registros confirmados antes da renomeação.
+_CAMPO_CONFIRMACAO_LEGADO = "apostasConfirmadasEm"
+_COLECAO_PALPITES = "palpites"
+_COLECAO_LEGADA = "apostas"
+
+
+def palpites_confirmados(dados_participante):
+    return bool(
+        dados_participante.get(_CAMPO_CONFIRMACAO)
+        or dados_participante.get(_CAMPO_CONFIRMACAO_LEGADO)
+    )
+
+
+def colecao_palpites(participante_ref, dados_participante):
+    if (
+        not dados_participante.get(_CAMPO_CONFIRMACAO)
+        and dados_participante.get(_CAMPO_CONFIRMACAO_LEGADO)
+    ):
+        return participante_ref.collection(_COLECAO_LEGADA)
+    return participante_ref.collection(_COLECAO_PALPITES)
+
+
+def listar_palpites_para_exclusao(transacao, participante_ref):
+    return [
+        palpite
+        for nome in (_COLECAO_PALPITES, _COLECAO_LEGADA)
+        for palpite in participante_ref.collection(nome).stream(transaction=transacao)
+    ]
 
 
 def obter_rodada(db, rodada_id):
@@ -25,13 +54,14 @@ def em_prazo(data, agora):
     return isinstance(data, datetime) and data.tzinfo is not None and data > agora
 
 
-def confirmar_apostas(transacao, sala_ref, participante_ref, rodada_id_sala, rodada, palpites):
+def confirmar_palpites(transacao, sala_ref, participante_ref, rodada_id_sala, rodada, palpites):
     sala = sala_ref.get(transaction=transacao).to_dict() or {}
     participante = participante_ref.get(transaction=transacao)
     if not participante.exists or sala.get("rodadaId") != rodada_id_sala:
         return "A sala ou a rodada mudou. Volte aos detalhes da sala."
-    if participante.to_dict().get("apostasConfirmadasEm"):
-        return "Suas apostas já foram confirmadas."
+    dados_participante = participante.to_dict()
+    if palpites_confirmados(dados_participante):
+        return "Seus palpites já foram confirmados."
 
     jogos_ref = rodada.reference.collection("jogos")
     jogos = {doc.id: doc.to_dict() for doc in jogos_ref.stream(transaction=transacao)}
@@ -43,16 +73,16 @@ def confirmar_apostas(transacao, sala_ref, participante_ref, rodada_id_sala, rod
         not em_prazo(jogo.get("inicioEm"), agora) or jogo.get("resultado") is not None
         for jogo in jogos.values()
     ):
-        return "O prazo para apostar nesta sala terminou."
+        return "O prazo para palpitar nesta sala terminou."
 
     # A confirmação e todos os palpites são gravados juntos. create impede sobrescritas.
-    apostas = participante_ref.collection("apostas")
+    palpites_ref = colecao_palpites(participante_ref, dados_participante)
     for jogo_id, palpite in palpites.items():
-        transacao.create(apostas.document(jogo_id), {
+        transacao.create(palpites_ref.document(jogo_id), {
             "rodadaId": rodada.id,
             "palpite": palpite,
             "enviadaEm": firestore.SERVER_TIMESTAMP,
             "pontosRecebidos": None,
         })
-    transacao.update(participante_ref, {"apostasConfirmadasEm": firestore.SERVER_TIMESTAMP})
+    transacao.update(participante_ref, {_CAMPO_CONFIRMACAO: firestore.SERVER_TIMESTAMP})
     return None

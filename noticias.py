@@ -41,7 +41,8 @@ def _limpar(texto):
 def buscar_noticias(termo):
     data_limite = datetime.now() - timedelta(days=DIAS_RECENTES) #pega só recente
 
-    url = f"{URL_BUSCA}?{urlencode({'q': termo, 'sort': 'relevance'})}" #ssegue um modelo de url, daí só insere a pesquisa
+    # A busca da EBC usa sort vazio para a opção "Mais recentes".
+    url = f"{URL_BUSCA}?{urlencode({'q': termo, 'sort': ''})}"
     resposta = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=20) # disfarça de navegador comum
     resposta.raise_for_status()
     if not resposta.encoding or resposta.encoding.lower() == "iso-8859-1":

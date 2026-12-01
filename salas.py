@@ -9,6 +9,8 @@ from google.cloud import firestore
 from google.cloud.firestore_v1.base_query import FieldFilter
 
 from detalhes_sala import formatar_data_brasilia, obter_numero_rodada
+from palpites_db import em_prazo
+from salas_db import encerrar_rodadas
 
 def _ir_para_tela(tela: str) -> None:
     st.session_state.tela = tela
@@ -29,22 +31,29 @@ def _sala_disponivel(dados, agora, codigo=None):
         visibilidade in {"pública", "publica"} if codigo is None else dados.get("codigo") == codigo
     )
     return (
-        acesso_permitido
-        and isinstance(fecha_em, datetime)
-        and fecha_em.tzinfo is not None
-        and fecha_em > agora
+        acesso_permitido and em_prazo(fecha_em, agora)
     )
 
 
 def _listar_salas(db, uid):
     minhas_salas = {}
     salas_disponiveis = []
+    salas = list(db.collection("salas").stream())
+    try:
+        encerradas = encerrar_rodadas(db, salas=salas)
+    except (GoogleAPICallError, ValueError):
+        st.warning("Não foi possível atualizar as salas encerradas. Tente novamente.")
+        encerradas = set()
     agora = datetime.now(timezone.utc)
-    for sala in db.collection("salas").stream():
+    for sala in salas:
+        if sala.id in encerradas:
+            continue
         dados = sala.to_dict()
         participantes = sala.reference.collection("participantes")
         if _sala_disponivel(dados, agora):
             jogadores = list(participantes.stream())
+            if not jogadores:
+                continue
             if not any(jogador.id == uid for jogador in jogadores):
                 salas_disponiveis.append((sala, dados, len(jogadores)))
                 continue
@@ -92,19 +101,46 @@ def _entrar_na_sala(db, sala_ref, uid, nome_usuario, codigo=None):
         st.rerun()
 
 
+@firestore.transactional
+def _criar_sala(transacao, sala_ref, rodada_ref, uid, nome_usuario, dados):
+    rodada = rodada_ref.get(transaction=transacao).to_dict() or {}
+    if rodada.get("aberta") != "sim" or rodada.get("encerradaEm"):
+        return "Esta rodada está fechada para novas salas."
+
+    jogos = rodada_ref.collection("jogos").order_by("inicioEm").limit(1)
+    primeiro = next(jogos.stream(transaction=transacao), None)
+    jogo = primeiro.to_dict() if primeiro is not None else {}
+    if jogo.get("resultado") is not None or not em_prazo(jogo.get("inicioEm"), datetime.now(timezone.utc)):
+        return "O prazo para criar salas nesta rodada terminou."
+
+    transacao.create(sala_ref, {
+        **dados,
+        "rodadaId": rodada_ref.id,
+        "donoUid": uid,
+        "totalParticipantes": 1,
+        "fechaEm": jogo["inicioEm"],
+        "criadoEm": firestore.SERVER_TIMESTAMP,
+    })
+    transacao.create(sala_ref.collection("participantes").document(uid), {
+        "nome": nome_usuario,
+        "uid": uid,
+        "entrouEm": firestore.SERVER_TIMESTAMP,
+        "pontos": 0,
+    })
+    return None
+
+
 def salas(db, uid):
     
     user = auth.get_user(uid)
     nome_usuario = user.display_name
     
     st.title("Salas")
-    st.write("Crie uma sala ou entre em uma sala existente.")
-
     salas_player, salas_disponiveis = _listar_salas(db, uid)
-    col1, col2 = st.columns(2, gap="large")
+    col1, col2, col3 = st.columns([1, 2, 1], gap="xlarge")
 
-    with col1:
-        st.subheader("Criar sala")
+    with col1, st.container(key="salas_criar", height=600):
+        st.markdown('<h2 class="titulo">Criar sala</h2>', text_alignment="center", unsafe_allow_html=True)
         
         nome_sala = st.text_input("Nome da sala", key="nome_sala")
         
@@ -130,12 +166,15 @@ def salas(db, uid):
 
         inicio_primeiro_jogo = None
         if rodada_id is not None:
-            jogos = db.collection("rodadas").document(rodada_id).collection("jogos")
+            rodada_ref = db.collection("rodadas").document(rodada_id)
+            jogos = rodada_ref.collection("jogos")
             primeiro = next(jogos.order_by("inicioEm").limit(1).stream(), None)
             if primeiro is not None:
                 inicio_primeiro_jogo = primeiro.to_dict().get("inicioEm")
             if inicio_primeiro_jogo is None:
                 st.warning("Não foi possível identificar o horário do primeiro jogo desta rodada.")
+            elif not em_prazo(inicio_primeiro_jogo, datetime.now(timezone.utc)):
+                st.caption("O prazo para criar salas nesta rodada terminou.")
 
         visibilidade = st.radio(
             "Visibilidade da sala",
@@ -144,91 +183,81 @@ def salas(db, uid):
         )
 
         criar_sala = st.button(
-            "Criar sala", type="primary", width="stretch", disabled=inicio_primeiro_jogo is None
+            "Criar sala", type="primary", width="stretch",
+            disabled=not em_prazo(inicio_primeiro_jogo, datetime.now(timezone.utc)),
         )
-        if criar_sala and inicio_primeiro_jogo is not None:
-            if (nome_sala.strip()) :
-
-                # Gera um ID automático para a sala. A gravação acontece no commit.
+        if criar_sala and rodada_id is not None:
+            if nome_sala.strip():
                 sala_ref = db.collection("salas").document()
-                dono_ref = sala_ref.collection("participantes").document(uid)
-
-                lote = db.batch()
-
-                lote.create(sala_ref, { #cria saala
+                dados = {
                     "nome": nome_sala.strip(),
                     "codigo": _gerar_codigo(),
-                    "rodadaId": rodada_id,
-                    "donoUid": uid,
                     "visibilidade": visibilidade,
                     "maxJogadores": max_jogadores,
-                    "totalParticipantes": max_jogadores,
-                    "fechaEm": inicio_primeiro_jogo,
-                    "criadoEm": firestore.SERVER_TIMESTAMP,
-                })
-
-                lote.create(dono_ref, {
-                    "nome": nome_usuario,
-                    "uid": uid,
-                    "entrouEm": firestore.SERVER_TIMESTAMP,
-                    "pontos": 0,
-                })
-
-                lote.commit()
-                salas_player[sala_ref.id] = nome_sala.strip()
-                st.success(f"Sala criada! ID: {sala_ref.id}")
+                }
+                try:
+                    erro = _criar_sala(db.transaction(), sala_ref, rodada_ref, uid, nome_usuario, dados)
+                except (GoogleAPICallError, ValueError):
+                    erro = "Não foi possível criar a sala. Tente novamente."
+                if erro:
+                    st.warning(erro)
+                else:
+                    salas_player[sala_ref.id] = nome_sala.strip()
+                    st.success(f"Sala criada! ID: {sala_ref.id}")
             else:
                 st.error("Por favor, complete todos os campos.")
 
-        st.button("Voltar", use_container_width=True, on_click=_ir_para_tela, args=("menu",))
+    with col2, st.container(key="salas_minhas", height=600):
+        st.markdown('<h2 class="titulo">Suas salas</h2>', text_alignment="center", unsafe_allow_html=True)
+        if not salas_player:
+            st.caption("Você não participa de nenhuma sala.")
 
-    with col2:
-        
-        with st.container(border=True, width=600, height=500):
-            st.subheader("Entrar em uma sala")
-            if not salas_disponiveis:
-                st.caption("Nenhuma sala pública disponível.")
-
-            numeros_rodadas = {}
-            for sala, dados, total in salas_disponiveis:
-                rodada_id_sala = dados.get("rodadaId")
-                if rodada_id_sala not in numeros_rodadas:
-                    numeros_rodadas[rodada_id_sala] = obter_numero_rodada(db, rodada_id_sala)
-                numero = numeros_rodadas[rodada_id_sala]
-                limite = dados.get("maxJogadores", 0)
-                lotada = total >= limite
-
-                with st.container(border=True):
-                    st.subheader(dados["nome"])
-                    st.markdown(f"**Jogadores:** {total}/{limite}")
-                    st.markdown(f"**Rodada:** {numero if numero is not None else 'Não informada'}")
-                    st.markdown(f"**Fecha em:** {formatar_data_brasilia(dados['fechaEm'])}")
-                    if st.button(
-                        "Sala lotada" if lotada else "Entrar",
-                        key=f"entrar_publica_{sala.id}",
-                        width="stretch",
-                        disabled=lotada,
-                    ):
-                        _entrar_na_sala(db, sala.reference, uid, nome_usuario)
-
-            codigo_sala = st.text_input("Código da sala", key="codigo_sala")
-
-            if st.button("Entrar com código", type="primary", width="stretch"):
-                codigo = codigo_sala.strip().upper()
-                if len(codigo) != 4:
-                    st.error("Digite um código de 4 caracteres.")
-                else:
-                    consulta = db.collection("salas").where(filter=FieldFilter("codigo", "==", codigo))
-                    correspondencias = consulta.limit(2).get()
-                    if len(correspondencias) == 1:
-                        _entrar_na_sala(db, correspondencias[0].reference, uid, nome_usuario, codigo)
-                    else:
-                        st.error("Código de sala inválido.")
-                
-    st.write("Suas salas:")
-    if salas_player:
-        container = st.container(border=True, width=600, height="stretch")
         for sala in salas_player:
-            container.button(f"{salas_player[sala]}", on_click=_ir_para_sala, args=("detalhes_sala", sala,))
-    else:
-        st.write("Você não participa de nenhuma sala.")
+            st.button(
+                salas_player[sala], key=f"abrir_sala_{sala}",
+                on_click=_ir_para_sala, args=("detalhes_sala", sala), width="stretch",
+            )
+
+    with col3, st.container(key="salas_entrar", height=600):
+        st.markdown('<h2 class="titulo">Entrar em uma sala</h2>', text_alignment="center", unsafe_allow_html=True)
+        if not salas_disponiveis:
+            st.caption("Nenhuma sala pública disponível.")
+
+        numeros_rodadas = {}
+        for sala, dados, total in salas_disponiveis:
+            rodada_id_sala = dados.get("rodadaId")
+            if rodada_id_sala not in numeros_rodadas:
+                numeros_rodadas[rodada_id_sala] = obter_numero_rodada(db, rodada_id_sala)
+            numero = numeros_rodadas[rodada_id_sala]
+            limite = dados.get("maxJogadores", 0)
+            lotada = total >= limite
+
+            with st.container(border=True):
+                st.subheader(dados["nome"])
+                st.markdown(f"**Jogadores:** {total}/{limite}")
+                st.markdown(f"**Rodada:** {numero if numero is not None else 'Não informada'}")
+                st.markdown(f"**Fecha em:** {formatar_data_brasilia(dados['fechaEm'])}")
+                if st.button(
+                    "Sala lotada" if lotada else "Entrar",
+                    key=f"entrar_publica_{sala.id}",
+                    width="stretch",
+                    disabled=lotada,
+                ):
+                    _entrar_na_sala(db, sala.reference, uid, nome_usuario)
+
+        codigo_sala = st.text_input("Código da sala", key="codigo_sala")
+
+        if st.button("Entrar com código", type="primary", width="stretch"):
+            codigo = codigo_sala.strip().upper()
+            if len(codigo) != 4:
+                st.error("Digite um código de 4 caracteres.")
+            else:
+                consulta = db.collection("salas").where(filter=FieldFilter("codigo", "==", codigo))
+                correspondencias = consulta.limit(2).get()
+                if len(correspondencias) == 1:
+                    _entrar_na_sala(db, correspondencias[0].reference, uid, nome_usuario, codigo)
+                else:
+                    st.error("Código de sala inválido.")
+
+    with st.container(horizontal=True, horizontal_alignment="center"):
+        st.button("Voltar", key="voltar_button", on_click=_ir_para_tela, args=("menu",))

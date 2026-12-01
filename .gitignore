@@ -3,5 +3,6 @@ venv/
 __pycache__/
 *.pyc
 .env
+/.certificados/
 .streamlit/secrets.toml
 serviceAccountKey.json

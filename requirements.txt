@@ -1,7 +1,9 @@
-streamlit
+streamlit>=1.67
+starlette
 requests
 firebase-admin
 google-cloud-firestore
 selenium
 bs4
 tzdata
+python-dotenv
