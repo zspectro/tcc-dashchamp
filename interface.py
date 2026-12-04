@@ -14,6 +14,7 @@ from salas import salas
 from detalhes_sala import detalhes_sala
 from palpites import mostrar_pagina_palpites
 from apurar_palpites import apurar_palpites
+from estatisticas import mostrar_estatisticas, registrar_atividade
 from sessoes import concluir_alteracao_sessao, preparar_login, restaurar_sessao
 
 if not firebase_admin._apps:
@@ -53,6 +54,8 @@ if tela_url in ("cadastro", "login"):
         _ir_para_autenticacao(tela_url)
 
 db = firestore.Client.from_service_account_json('serviceAccountKey.json')
+if sessao:
+    registrar_atividade(db, sessao["uid"])
 
 if st.session_state.get("tema", "Escuro") == "Claro":
     fundo, botao_menu, icone_menu, botao_menu_hover = "#ffffff", "#e6f4e8", "#245b32", "#cee8d2"
@@ -393,6 +396,7 @@ elif st.session_state.tela == "admin" and st.session_state.get("admin_autenticad
                 f"Rodada {rodada} · {atualizados} jogo(s) atualizado(s), "
                 f"{corrigidos} palpite(s) apurado(s) e {salas_encerradas} sala(s) encerrada(s)."
             )
+    mostrar_estatisticas(db)
 
 elif st.session_state.tela == "menu":
     mostrar_menu()
