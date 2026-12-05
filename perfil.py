@@ -24,6 +24,11 @@ def _voltar_para_menu():
     st.session_state.tela = "menu"
 
 
+def _abrir_estatisticas():
+    limpar_edicao_perfil()
+    st.session_state.tela = "estatisticas_usuario"
+
+
 def _editar_nome(db, usuario):
     with st.form("editar_nome"):
         nome = st.text_input("Novo nome de usuário", value=usuario.display_name or "")
@@ -142,6 +147,7 @@ def perfil(db):
                     st.error("Esta conta está desativada.")
                 else:
                     _mostrar_dados(db, usuario)
+                    st.button("Minhas estatísticas", on_click=_abrir_estatisticas)
 
         with st.container(horizontal=True, horizontal_alignment="distribute"):
             st.button("Voltar", key="voltar_button", on_click=_voltar_para_menu)

@@ -65,10 +65,15 @@ def mostrar_pagina_palpites(db, uid, sala_id):
     # depois de confirmar, o jogador acompanha a situação dos palpites
     dados_participante = participante.to_dict()
     if palpites_confirmados(dados_participante):
-        st.caption("Palpites confirmados. Os pontos aparecem depois que a administração apura os jogos.")
+        if sala.get("encerradaEm"):
+            st.caption("Sala encerrada. Consulte seus palpites e a pontuação final.")
+        else:
+            st.caption("Palpites confirmados. Os pontos aparecem depois que a administração apura os jogos.")
         _mostrar_palpites(jogos_ref, colecao_palpites(participante_ref, dados_participante))
         return
-    if not em_prazo(sala.get("fechaEm"), datetime.now(timezone.utc)):
+    if sala.get("encerradaEm") or rodada.to_dict().get("encerradaEm") or not em_prazo(
+        sala.get("fechaEm"), datetime.now(timezone.utc),
+    ):
         st.warning("O prazo para palpitar nesta sala terminou.")
         return
 

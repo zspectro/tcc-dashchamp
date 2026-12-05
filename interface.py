@@ -2,8 +2,6 @@ import streamlit as st
 import requests
 import firebase_admin
 from firebase_admin import credentials, auth, exceptions
-from google.api_core.exceptions import GoogleAPIError
-from selenium.common.exceptions import WebDriverException
 from codigos_email import confirmar_codigo_por_email, solicitar_codigo
 from usuarios import sincronizar_usuario
 
@@ -13,8 +11,8 @@ from perfil import limpar_edicao_perfil, perfil
 from salas import salas
 from detalhes_sala import detalhes_sala
 from palpites import mostrar_pagina_palpites
-from apurar_palpites import apurar_palpites
-from estatisticas import mostrar_estatisticas, registrar_atividade
+from rodadas_admin import mostrar_painel_administrador
+from estatisticas import mostrar_estatisticas_usuario, registrar_atividade
 from sessoes import concluir_alteracao_sessao, preparar_login, restaurar_sessao
 
 if not firebase_admin._apps:
@@ -86,6 +84,22 @@ st.markdown(
             font-size: 16px;
             width: 200px;
             transition: background-color 0.2s ease, transform 0.2s ease;
+        }
+        
+        .stFormSubmitButton button {
+            background-color: #4CAF50;
+            color: white;
+            border-radius: 10px;
+            border: none;
+            padding: 0.5rem 1.2rem;
+            font-size: 16px;
+            width: 200px;
+            transition: background-color 0.2s ease, transform 0.2s ease;
+        }
+        
+        .stFormSubmitButton button:hover {
+            background-color: #2d792f;
+            transform: translateY(-1px);
         }
         
         
@@ -241,6 +255,10 @@ st.markdown(
         div.st-key-perfil_button button:hover, div.st-key-sobre_button button:hover {
             background-color: var(--menu-botao-hover);
         }
+        
+        .st-key-salas_antigas_expander {
+            color: #110d0d !important;
+        }
     </style>
     """,
     unsafe_allow_html=True
@@ -378,32 +396,16 @@ elif st.session_state.tela == "cadastro":
             st.button("Voltar para o login", on_click=_ir_para_autenticacao, args=("login",))
         
 elif st.session_state.tela == "admin" and st.session_state.get("admin_autenticado", False):
-    st.title("Administração")
-    # só apura os jogos quando o administrador clica no botão
-    if st.button("Atualizar jogos", type="primary"):
-        try:
-            with st.spinner("Buscando resultados e apurando os palpites..."):
-                rodada, atualizados, corrigidos, salas_encerradas = apurar_palpites(db)
-        except WebDriverException:
-            st.error("Não foi possível carregar os jogos do ge. Tente novamente.")
-        except GoogleAPIError:
-            st.error("Não foi possível concluir a atualização no Firebase. Tente novamente.")
-        except ValueError as erro:
-            st.warning(str(erro))
-        else:
-            # o else só roda quando a apuração termina sem erro
-            st.success(
-                f"Rodada {rodada} · {atualizados} jogo(s) atualizado(s), "
-                f"{corrigidos} palpite(s) apurado(s) e {salas_encerradas} sala(s) encerrada(s)."
-            )
-    mostrar_estatisticas(db)
+    mostrar_painel_administrador(db)
 
 elif st.session_state.tela == "menu":
-    mostrar_menu()
+    mostrar_menu(db)
 elif st.session_state.tela == "sobre":
     mostrar_sobre()
 elif st.session_state.tela == "perfil":
     perfil(db)
+elif st.session_state.tela == "estatisticas_usuario":
+    mostrar_estatisticas_usuario(db, st.session_state.uid)
 elif st.session_state.tela == "salas":
     with st.spinner("Carregando salas..."):
         salas(db, st.session_state.uid)

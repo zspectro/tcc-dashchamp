@@ -1,47 +1,14 @@
 from html import escape
-import os
-from dotenv import load_dotenv
+
+import pandas as pd
+import streamlit as st
+from google.api_core.exceptions import GoogleAPIError
+from requests import RequestException
+
+from estatisticas import consultar_ranking_global
+from football_data import ErroFootballData, consultar_football_data
 from jogos import obter_jogos_por_dia
 from noticias import obter_noticias_por_tema
-import pandas as pd
-import requests
-from requests import RequestException
-import streamlit as st
-
-load_dotenv()
-
-BASE_URL = "https://api.football-data.org/v4"
-API_KEY_PADRAO = os.getenv("API_KEY", "")
-api_key = API_KEY_PADRAO
-
-
-def fazer_requisicao(endpoint: str, api_key: str):
-    """Realiza a chamada GET na football-data.org (v4) e trata erros."""
-    if not api_key:
-        return None, "Chave de API não informada."
-
-    url = f"{BASE_URL}{endpoint}"
-    headers = {"X-Auth-Token": api_key}
-
-    try:
-        response = requests.get(url, headers=headers, timeout=(5, 30))
-        response.raise_for_status()
-        return response.json(), None
-    except requests.exceptions.HTTPError:
-        if response.status_code in (401, 403):
-            return (
-                None,
-                "Erro de autenticação/permissão: Verifique sua chave de API ou"
-                " plano.",
-            )
-        elif response.status_code == 429:
-            return (
-                None,
-                "Erro 429: Limite de requisições por minuto atingido.",
-            )
-        return None, f"Erro HTTP {response.status_code} ao consultar a API."
-    except requests.exceptions.RequestException as err:
-        return None, f"Erro de conexão: {err}"
 
 
 def _mover_carrossel(chave: str, direcao: int, quantidade: int) -> None:
@@ -158,6 +125,33 @@ def _mostrar_carrossel_do_tema(noticias: list[dict], numero_aba: int) -> None:
         st.info("Nenhuma notícia recente encontrada para este tema.")
         return
 
+    # abas sempre verdes (selecionada, não selecionada e hover)
+    st.markdown(
+        """
+        <style>
+            /* texto das abas sempre verde */
+            .st-key-container2 [data-testid="stTab"],
+            .st-key-container2 [data-testid="stTab"] *,
+            .st-key-container2 [role="tab"],
+            .st-key-container2 [role="tab"] *{
+            color: #1B8A3A !important;
+            }
+            .st-key-container2 [data-testid="stTab"] p{
+            font-size: 13px;
+            }
+            /* linha da aba selecionada: qualquer elemento da lista
+                de abas que NÃO seja uma aba */
+            .st-key-container2 [role="tablist"] > :not([role="tab"]) {
+            background-color: #1B8A3A !important;
+            }
+            .st-key-container2 [data-testid="stTab"][aria-selected="true"]::after {
+            background-color: #1B8A3A !important;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    
     chave = f"noticia_atual_{numero_aba}"  # cada aba lembra a própria posição
     quantidade = len(noticias)
     indice = st.session_state.get(chave, 0) % quantidade
@@ -191,7 +185,85 @@ def _mostrar_carrossel_do_tema(noticias: list[dict], numero_aba: int) -> None:
         )
 
 
-def mostrar_menu():
+def _mostrar_classificacao():
+    try:
+        with st.spinner("Carregando classificação..."):
+            dados_tabela = consultar_football_data("/competitions/BSA/standings")
+    except ErroFootballData as erro:
+        st.error(str(erro))
+        return
+
+    if dados_tabela.get("standings"):
+        st.markdown(
+            '<h4 class="titulo">Classificação Brasileirão</h4>',
+            text_alignment="center",
+            unsafe_allow_html=True,
+        )
+
+        tabela_brasileirao = dados_tabela["standings"][0]["table"]
+
+        linhas_formatadas = []
+        for item in tabela_brasileirao:
+            jogos = item["playedGames"]
+            pontos = item["points"]
+            aproveitamento = (
+                round((pontos / (jogos * 3)) * 100, 1)
+                if jogos > 0
+                else 0.0
+            )
+
+            linhas_formatadas.append({
+                "Pos": item["position"],
+                "Escudo": item["team"]["crest"],
+                "Time": (
+                    item["team"].get("shortName")
+                    or item["team"]["name"]
+                ),
+                "P": pontos,
+                "J": jogos,
+                "V": item["won"],
+                "E": item["draw"],
+                "D": item["lost"],
+                "SG": item["goalDifference"],
+                "Aproveitamento (%)": aproveitamento,
+            })
+
+        df = pd.DataFrame(linhas_formatadas)
+
+        st.dataframe(
+            df,
+            column_config={
+                "Escudo": st.column_config.ImageColumn(
+                    "Escudo", width="small"
+                ),
+            },
+            hide_index=True,
+            width="stretch",
+        )
+    else:
+        st.info("Tabela de classificação não disponível no momento.")
+
+
+def mostrar_ranking(db):
+    st.markdown(
+        '<h4 class="titulo">Ranking Global</h4>',
+        text_alignment="center",
+        unsafe_allow_html=True,
+    )
+    try:
+        with st.spinner("Carregando ranking..."):
+            ranking = consultar_ranking_global(db)
+    except GoogleAPIError:
+        st.warning("Não foi possível carregar o ranking. Tente novamente.")
+        return
+
+    if ranking:
+        st.dataframe(ranking, hide_index=True, width="stretch")
+    else:
+        st.info("O ranking aparecerá quando houver participantes nas salas.")
+
+
+def mostrar_menu(db):
     with st.container(horizontal=True, horizontal_alignment="distribute"):
         st.button(
             "Perfil", icon=":material/person:", help="Abrir perfil",
@@ -206,56 +278,43 @@ def mostrar_menu():
 
     with col1:
         with st.container(key="container1", height=600):
-            with st.spinner("Carregando classificação..."):
-                dados_tabela, erro_tab = fazer_requisicao(
-                    "/competitions/BSA/standings", api_key
-                )
-
-            if erro_tab:
-                st.error(erro_tab)
-            elif dados_tabela and "standings" in dados_tabela:
-                tabela_brasileirao = dados_tabela["standings"][0]["table"]
-
-                linhas_formatadas = []
-                for item in tabela_brasileirao:
-                    jogos = item["playedGames"]
-                    pontos = item["points"]
-                    aproveitamento = (
-                        round((pontos / (jogos * 3)) * 100, 1)
-                        if jogos > 0
-                        else 0.0
-                    )
-
-                    linhas_formatadas.append({
-                        "Pos": item["position"],
-                        "Escudo": item["team"]["crest"],
-                        "Time": (
-                            item["team"].get("shortName")
-                            or item["team"]["name"]
-                        ),
-                        "P": pontos,
-                        "J": jogos,
-                        "V": item["won"],
-                        "E": item["draw"],
-                        "D": item["lost"],
-                        "SG": item["goalDifference"],
-                        "Aproveitamento (%)": aproveitamento,
-                    })
-
-                df = pd.DataFrame(linhas_formatadas)
-
-                st.dataframe(
-                    df,
-                    column_config={
-                        "Escudo": st.column_config.ImageColumn(
-                            "Escudo", width="small"
-                        ),
-                    },
-                    hide_index=True,
-                    width="stretch",
-                )
-            else:
-                st.info("Tabela de classificação não disponível no momento.")
+            
+            # abas sempre verdes (selecionada, não selecionada e hover)
+            st.markdown(
+                """
+                <style>
+                    /* texto das abas sempre verde */
+                    .st-key-container1 [data-testid="stTab"],
+                    .st-key-container1 [data-testid="stTab"] *,
+                    .st-key-container1 [role="tab"],
+                    .st-key-container1 [role="tab"] * {
+                    color: #1B8A3A !important;
+                    }
+                    .st-key-container1 [data-testid="stTab"] p {
+                    font-size: 13px;
+                    }
+                    /* linha da aba selecionada: qualquer elemento da lista
+                        de abas que NÃO seja uma aba */
+                    .st-key-container1 [role="tablist"] > :not([role="tab"]) {
+                    background-color: #1B8A3A !important;
+                    }
+                    .st-key-container1 [data-testid="stTab"][aria-selected="true"]::after {
+                    background-color: #1B8A3A !important;
+                    }
+                </style>
+                """,
+                unsafe_allow_html=True,
+            )
+            
+            classificacao, ranking = st.tabs(
+                ["Classificação", "Ranking"], key="aba_classificacao_ranking", on_change="rerun",
+            )
+            if classificacao.open:
+                with classificacao:
+                    _mostrar_classificacao()
+            if ranking.open:
+                with ranking:
+                    mostrar_ranking(db)
 
     with col2:
         with st.container(key="container2", height=600):
@@ -275,33 +334,6 @@ def mostrar_menu():
                         f" Brasil. Detalhes: {erro}"
                     )
                 else:
-                    # abas sempre verdes (selecionada, não selecionada e hover)
-                    st.markdown(
-                        """
-                        <style>
-                          /* texto das abas sempre verde */
-                          .st-key-container2 [data-testid="stTab"],
-                          .st-key-container2 [data-testid="stTab"] *,
-                          .st-key-container2 [role="tab"],
-                          .st-key-container2 [role="tab"] * {
-                            color: #1B8A3A !important;
-                          }
-                          .st-key-container2 [data-testid="stTab"] p {
-                            font-size: 13px;
-                          }
-                          /* linha da aba selecionada: qualquer elemento da lista
-                             de abas que NÃO seja uma aba */
-                          .st-key-container2 [role="tablist"] > :not([role="tab"]) {
-                            background-color: #1B8A3A !important;
-                          }
-                          .st-key-container2 [data-testid="stTab"][aria-selected="true"]::after {
-                            background-color: #1B8A3A !important;
-                          }
-                        </style>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-
                     abas = st.tabs(list(temas))
                     for numero, (aba, noticias) in enumerate(
                         zip(abas, temas.values())
@@ -320,11 +352,11 @@ def mostrar_menu():
             try:
                 with st.spinner("Carregando jogos..."):
                     dias = obter_jogos_por_dia()
-            except Exception as erro:
-                st.warning(
-                    f"Não foi possível carregar os jogos. Detalhes: {erro}"
-                )
+            except ErroFootballData as erro:
+                st.warning(f"Não foi possível carregar os jogos. {erro}")
             else:
+                if not dias:
+                    st.info("Nenhum jogo com horário confirmado nos próximos 7 dias.")
                 for rotulo, jogos in dias:
                     st.markdown(
                         f'<h3 class="texto-menor-jogos"><strong style="font-weight:800">{escape(rotulo)}</strong></h3>',

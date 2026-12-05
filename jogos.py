@@ -1,174 +1,111 @@
-import re
-import time
-from datetime import date, timedelta
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import streamlit as st
-from selenium import webdriver
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.support.ui import WebDriverWait
 
-URL = "https://ge.globo.com/agenda/#/futebol"
+from football_data import ErroFootballData, consultar_football_data
+
+
+BRASILEIRAO = "/competitions/BSA"
+FUSO_BRASILIA = ZoneInfo("America/Sao_Paulo")
 DIAS_A_FRENTE = 7
-NOME_CAMPEONATO = "Campeonato Brasileiro"   # tem q ser o nome  exato
-TEMPO_CACHE = 1800 
-
-#roda dentro do navegador, acha cada cartão de jogo e o título do dia ao qual ele pertence.
-JS_EXTRAIR = r"""
-() => {
-  const ehDia = /^[A-Za-zÀ-ú\-]+,\s*\d{2}\/\d{2}$/;   // regex q filtra só formatoo Dia / data ex: "Hoje, 18/11"
-  const resultado = [];
-  const vistos = new Set();
-  let diaAtual = null;
-
-  for (const el of document.querySelectorAll('*')) { // percorre todos elementos
-    if (el.children.length > 0) continue;              // só elementos que têm apenas texto
-    const texto = (el.textContent || '').trim();
-
-    if (ehDia.test(texto)) { diaAtual = texto; continue; }
-    if (!diaAtual || !texto.startsWith('Rodada')) continue;
-
-    // sobe ate achar o bloco que tem os 2 brasões = o cartão do jogo
-    let cartao = el;
-    while (cartao && cartao.querySelectorAll('img').length < 2) cartao = cartao.parentElement; // sobe hierarquia até achar o cartão do jogo
-    if (!cartao || vistos.has(cartao) || cartao.querySelectorAll('img').length !== 2) continue;
-    vistos.add(cartao);
-
-    resultado.push({ // guarda:
-      dia: diaAtual, // dia
-      rodada: texto,
-      linhas: cartao.innerText.split('\n').map(l => l.trim()).filter(Boolean), // texto do cartão
-      escudos: [...cartao.querySelectorAll('img')].map(i => i.currentSrc || i.src), // imagens dos brasões
-    });
-  }
-  return resultado;
+TEMPO_CACHE = 1800
+DIAS_DA_SEMANA = (
+    "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira",
+    "Sexta-feira", "Sábado", "Domingo",
+)
+NOMES_POPULARES = {
+    "Cruzeiro EC": "Cruzeiro",
+    "EC Bahia": "Bahia",
+    "EC Vitória": "Vitória",
+    "Fluminense FC": "Fluminense",
+    "Mirassol FC": "Mirassol",
+    "CA Mineiro": "Atlético-MG",
+    "Chapecoense AF": "Chapecoense",
+    "CR Vasco da Gama": "Vasco",
+    "Coritiba FBC": "Coritiba",
+    "Santos FC": "Santos",
+    "Clube do Remo": "Remo",
+    "SE Palmeiras": "Palmeiras",
+    "CR Flamengo": "Flamengo",
+    "CA Paranaense": "Athletico-PR",
+    "SC Corinthians Paulista": "Corinthians",
+    "Botafogo FR": "Botafogo",
+    "Grêmio FBPA": "Grêmio",
+    "São Paulo FC": "São Paulo",
+    "SC Internacional": "Internacional",
+    "RB Bragantino": "Bragantino",
 }
-"""
-
-# ignorar  esssas palavras
-IGNORAR = ("rodada", "acompanhe", "onde assistir", "ao vivo", "pré-jogo",
-           "fique por dentro", "hoje", "amanhã", "•")
 
 
-def _eh_nome_de_time(linha):
-    if linha.isdigit() or re.search(r"\d{1,2}:\d{2}", linha):
-        return False
-    return not any(palavra in linha.lower() for palavra in IGNORAR)
-
-
-def _clicar(navegador, por, seletor):
-    """Espera o elemento existir pra clicar"""
-    elemento = WebDriverWait(navegador, 20).until(
-        lambda nav: nav.find_elements(por, seletor)[0] if nav.find_elements(por, seletor) else False #
+@st.cache_data(ttl=TEMPO_CACHE, max_entries=4, show_spinner=False)
+def _buscar_partidas(hoje, ultimo_dia):
+    dados = consultar_football_data(
+        f"{BRASILEIRAO}/matches",
+        params={
+            "dateFrom": hoje.isoformat(),
+            # dateTo é exclusivo em UTC. Os jogos à noite podem cair no dia seguinte em UTC.
+            "dateTo": (ultimo_dia + timedelta(days=2)).isoformat(),
+            "status": "TIMED",
+        },
     )
-    navegador.execute_script("arguments[0].click()", elemento)
+    partidas = dados.get("matches")
+    if not isinstance(partidas, list):
+        raise ErroFootballData("A football-data.org retornou uma lista de jogos inválida.")
+    return partidas
 
 
-def _buscar_cartoes(*, somente_primeiro=False):
-    """Abre o ge, aplica o filtro do Brasileirão e devolve os cartões."""
-    opcoes = webdriver.ChromeOptions()
-
-    opcoes.add_argument("--window-size=1400,900")
-    opcoes.add_argument("--headless=new")  # roda sem abrir janela
-    navegador = webdriver.Chrome(options=opcoes)
-
-    try:
-        navegador.get(URL)
-
-        #3 passos pra filtrar:
-        
-        # 1- clica no botão do filtro "campeonato"
-        _clicar(navegador, By.CSS_SELECTOR, '[data-filter-id="CHAMPIONSHIP"]') #procura pelo botão usando a classe csss dele
-        time.sleep(1)
-
-        # 2- opção do pop-up: procura pelo texto exato e clica
-        _clicar(
-            navegador,
-            By.XPATH,
-            f"//p[contains(@class, 'SelectionModrawerContentstyles__ItemLabel') "
-            f"and normalize-space()='{NOME_CAMPEONATO}']", #procura usando 2 coisas, a classe e o texto exato
-        )
-        time.sleep(1)
-
-        # 3- clica no botão "Filtrar" para confirmar
-        _clicar(
-            navegador,
-            By.XPATH,
-            "//span[contains(@class, 'SelectionModrawerContentstyles__ButtonCTALabel') "
-            "and normalize-space()='Filtrar']", #msm coisa que de cima
-        )
-        time.sleep(3)   # espera a lista de jogos atualizar
-
-        if not somente_primeiro:
-            # rola a página para carregar os dias seguintes
-            for _ in range(8):
-                navegador.execute_script("window.scrollBy(0, 1500)")
-                time.sleep(0.4)
-
-        cartoes = navegador.execute_script("return (" + JS_EXTRAIR + ")()")
-    finally:
-        navegador.quit()
-
-    return cartoes
+def _rotulo_dia(dia, hoje):
+    dias_relativos = {hoje: "Hoje", hoje + timedelta(days=1): "Amanhã"}
+    nome_dia = dias_relativos.get(dia, DIAS_DA_SEMANA[dia.weekday()])
+    return f"{nome_dia}, {dia:%d/%m}"
 
 
-def _montar_jogos():
-    hoje = date.today()
-    limite = hoje + timedelta(days=DIAS_A_FRENTE)
+def obter_jogos_por_dia():
+    agora = datetime.now(FUSO_BRASILIA)
+    hoje = agora.date()
+    ultimo_dia = hoje + timedelta(days=DIAS_A_FRENTE)
     por_dia = {}
 
-    for c in _buscar_cartoes():
-        texto = " ".join(c["linhas"])
-        if "ao vivo" in texto.lower() or "encerrado" in texto.lower():  #busca só jogos q não aconteceram
-            continue  
-
-        hora = re.search(r"(\d{1,2}):(\d{2})", texto) 
-        data = re.search(r"(\d{2})/(\d{2})", c["dia"]) #procura data
-        nomes = [l for l in c["linhas"] if _eh_nome_de_time(l)] #encontra os nomes dos times
-        if not hora or not data or len(nomes) < 2 or len(c["escudos"]) < 2:
+    for partida in _buscar_partidas(hoje, ultimo_dia):
+        data_utc = partida.get("utcDate")
+        if partida.get("status") != "TIMED" or not data_utc:
             continue
 
-        try:
-            data_jogo = date(hoje.year, int(data.group(2)), int(data.group(1)))
-        except ValueError:
-            continue
-        if (data_jogo - hoje).days < -180:    
-            data_jogo = data_jogo.replace(year=hoje.year + 1)
-        if not (hoje <= data_jogo <= limite):
+        inicio = datetime.fromisoformat(data_utc.replace("Z", "+00:00"))
+        inicio = inicio.astimezone(FUSO_BRASILIA)
+        if inicio < agora or inicio.date() > ultimo_dia:
             continue
 
-        dia = por_dia.setdefault(data_jogo, {"rotulo": c["dia"], "jogos": []}) #jogos do dia
-        dia["jogos"].append({ #guarda infos dos jogos
-            "mandante": nomes[-2],
-            "visitante": nomes[-1],
-            "escudo_mandante": c["escudos"][0],
-            "escudo_visitante": c["escudos"][1],
-            "horario": f"{int(hora.group(1)):02d}:{hora.group(2)}",
+        casa = partida.get("homeTeam") or {}
+        fora = partida.get("awayTeam") or {}
+        mandante = casa.get("name") or casa.get("shortName")
+        visitante = fora.get("name") or fora.get("shortName")
+        if not mandante or not visitante:
+            continue
+
+        por_dia.setdefault(inicio.date(), []).append({
+            "mandante": NOMES_POPULARES.get(mandante, mandante),
+            "visitante": NOMES_POPULARES.get(visitante, visitante),
+            "escudo_mandante": casa.get("crest"),
+            "escudo_visitante": fora.get("crest"),
+            "horario": inicio.strftime("%H:%M"),
         })
 
     return [
-        (dia["rotulo"], sorted(dia["jogos"], key=lambda j: j["horario"])) #ordena pelo horário
-        for _, dia in sorted(por_dia.items())
+        (_rotulo_dia(dia, hoje), sorted(jogos, key=lambda jogo: jogo["horario"]))
+        for dia, jogos in sorted(por_dia.items())
     ]
-
-
-@st.cache_data(ttl=TEMPO_CACHE, show_spinner=False)
-def obter_jogos_por_dia():
-    return _montar_jogos()
 
 
 @st.cache_data(ttl=TEMPO_CACHE, show_spinner="Consultando a rodada do Brasileirão...")
 def obter_rodada_atual() -> int | None:
-    cartoes = _buscar_cartoes(somente_primeiro=True)
-    if not cartoes:
-        return None
-
-    rodada = re.match(r"Rodada\s+(\d+)\b", cartoes[0]["rodada"])
-    return int(rodada.group(1)) if rodada else None
+    dados = consultar_football_data(BRASILEIRAO)
+    return (dados.get("currentSeason") or {}).get("currentMatchday")
 
 
 if __name__ == "__main__":
-    for rotulo, jogos in _montar_jogos():
+    for rotulo, jogos in obter_jogos_por_dia():
         print(rotulo)
-        for j in jogos:
-            print("  ", j["horario"], j["mandante"], "x", j["visitante"])
+        for jogo in jogos:
+            print("  ", jogo["horario"], jogo["mandante"], "x", jogo["visitante"])

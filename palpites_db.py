@@ -35,19 +35,26 @@ def listar_palpites_para_exclusao(transacao, participante_ref):
     ]
 
 
-def obter_rodada(db, rodada_id):
+def obter_rodada(db, rodada_id, transacao=None):
     if rodada_id is None:
         return None
 
     rodada_id = str(rodada_id)
     rodadas = db.collection("rodadas")
-    rodada = rodadas.document(rodada_id).get()
+    rodada = rodadas.document(rodada_id).get(transaction=transacao)
     if rodada_id.isdecimal() and (not rodada.exists or rodada.to_dict().get("numero") is None):
         # Salas antigas guardavam apenas o número, como 38.
-        alternativa = rodadas.document(f"rodada-{rodada_id}").get()
+        alternativa = rodadas.document(f"rodada-{rodada_id}").get(transaction=transacao)
         if alternativa.exists:
             rodada = alternativa
     return rodada if rodada.exists else None
+
+
+def rotulo_rodada(rodada_id, dados):
+    rotulo = f"Rodada {dados.get('numero', rodada_id)}"
+    if dados.get("teste"):
+        rotulo += f" (teste · {rodada_id[:6]})"
+    return rotulo
 
 
 def em_prazo(data, agora):
@@ -69,7 +76,7 @@ def confirmar_palpites(transacao, sala_ref, participante_ref, rodada_id_sala, ro
         return "Escolha um palpite para cada jogo da rodada."
 
     agora = datetime.now(timezone.utc)
-    if not em_prazo(sala.get("fechaEm"), agora) or any(
+    if sala.get("encerradaEm") or not em_prazo(sala.get("fechaEm"), agora) or any(
         not em_prazo(jogo.get("inicioEm"), agora) or jogo.get("resultado") is not None
         for jogo in jogos.values()
     ):
