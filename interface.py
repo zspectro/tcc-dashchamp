@@ -311,9 +311,7 @@ if st.session_state.tela == "login":
                 placeholder="Digite sua senha",
                 type="password"
             )
-            
-            st.write(":blue[Esqueceu sua senha?]")
-            
+                        
             
             st.button("Cadastre-se", on_click=_ir_para_autenticacao, args=("cadastro",))
             
