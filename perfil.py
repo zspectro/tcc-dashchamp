@@ -13,6 +13,7 @@ def _salvar_tema():
 
 
 def limpar_edicao_perfil(uid=None):
+    # limpa os dados temporários da edição ao trocar de tela ou conta
     if uid is not None:
         st.session_state.pop(f"codigo_senha_{uid}", None)
     st.session_state.pop("editando_senha", None)
@@ -79,6 +80,7 @@ def _mostrar_dados(db, usuario):
     if aviso:
         st.success(aviso)
 
+    # protege os campos do perfil antes de colocálos no html
     nome = escape(usuario.display_name or "Sem nome")
     email = escape(usuario.email or "Não cadastrado")
     esquerda, direita = st.columns([3, 1], vertical_alignment="center")

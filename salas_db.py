@@ -22,6 +22,7 @@ def _instante_entrada(dados):
 
 
 def ordenar_participantes(participantes):
+    # ordena por pontos e usa a entrada mais antiga para desempatar
     return sorted(
         participantes.items(),
         key=lambda jogador: (-jogador[1].get("pontos", 0), _instante_entrada(jogador[1]), jogador[0]),
@@ -41,6 +42,7 @@ def obter_participacoes(db, salas, uid):
 
 def consulta_salas_da_rodada(db, rodada, transacao=None):
     ids = [rodada.id]
+    # inclui salas antigas que guardavam o número da rodada como referência
     numero = rodada.to_dict().get("numero")
     if type(numero) is int and rodada.id in (str(numero), f"rodada-{numero}"):
         rodada_legada = obter_rodada(db, numero, transacao)
@@ -72,6 +74,7 @@ def sair_da_sala(transacao, db, sala_ref, uid):
     for palpite in palpites:
         transacao.delete(palpite.reference)
     transacao.delete(participante.reference)
+    # apaga a sala vazia ou passa a administração ao participante mais antigo
     if not jogadores:
         transacao.delete(sala_ref)
     else:
@@ -119,6 +122,7 @@ def _encerrar_sala(transacao, db, sala_ref, rodada_id, resultados, teste_encerra
         return False
 
     jogadores = list(sala_ref.collection("participantes").stream(transaction=transacao))
+    # corrige os palpites pendentes antes de calcular a classificação final
     classificacao = {}
     correcoes = []
     for jogador in jogadores:
@@ -143,7 +147,7 @@ def _encerrar_sala(transacao, db, sala_ref, rodada_id, resultados, teste_encerra
         medalhas[campo] += 1
         premiacoes.append((perfil, medalhas))
 
-    # Grava a classificação e as medalhas junto com o encerramento da sala.
+    # grava a classificação e as medalhas junto com o encerramento da sala
     for palpite, pontos in correcoes:
         transacao.update(palpite, {"pontosRecebidos": pontos, "corrigidaEm": firestore.SERVER_TIMESTAMP})
     for jogador in jogadores:
@@ -163,6 +167,7 @@ def encerrar_rodadas(db, rodadas_apuradas=(), salas=None):
     agora = datetime.now(timezone.utc)
     rodadas = {rodada.id: rodada for rodada in rodadas_apuradas}
     referencias_rodadas = {}
+    # agrupa as salas para conferir os resultados uma vez por rodada
     salas_por_rodada = {}
     for sala in salas:
         dados = sala.to_dict()

@@ -5,7 +5,7 @@ from google.cloud import firestore
 
 PALPITES = ("mandante", "empate", "visitante")
 _CAMPO_CONFIRMACAO = "palpitesConfirmadosEm"
-# Identificadores dos registros confirmados antes da renomeação.
+# mantém os nomes antigos para acessar palpites salvos antes da mudança
 _CAMPO_CONFIRMACAO_LEGADO = "apostasConfirmadasEm"
 _COLECAO_PALPITES = "palpites"
 _COLECAO_LEGADA = "apostas"
@@ -43,7 +43,7 @@ def obter_rodada(db, rodada_id, transacao=None):
     rodadas = db.collection("rodadas")
     rodada = rodadas.document(rodada_id).get(transaction=transacao)
     if rodada_id.isdecimal() and (not rodada.exists or rodada.to_dict().get("numero") is None):
-        # Salas antigas guardavam apenas o número, como 38.
+        # salas antigas guardavam apenas o número como 38
         alternativa = rodadas.document(f"rodada-{rodada_id}").get(transaction=transacao)
         if alternativa.exists:
             rodada = alternativa
@@ -75,6 +75,7 @@ def confirmar_palpites(transacao, sala_ref, participante_ref, rodada_id_sala, ro
     if not jogos or jogos.keys() != palpites.keys() or any(p not in PALPITES for p in palpites.values()):
         return "Escolha um palpite para cada jogo da rodada."
 
+    # confere o prazo da sala e de cada jogo antes de gravar
     agora = datetime.now(timezone.utc)
     if sala.get("encerradaEm") or not em_prazo(sala.get("fechaEm"), agora) or any(
         not em_prazo(jogo.get("inicioEm"), agora) or jogo.get("resultado") is not None
@@ -82,7 +83,7 @@ def confirmar_palpites(transacao, sala_ref, participante_ref, rodada_id_sala, ro
     ):
         return "O prazo para palpitar nesta sala terminou."
 
-    # A confirmação e todos os palpites são gravados juntos. create impede sobrescritas.
+    # grava a confirmação e os palpites juntos preservando registros existentes
     palpites_ref = colecao_palpites(participante_ref, dados_participante)
     for jogo_id, palpite in palpites.items():
         transacao.create(palpites_ref.document(jogo_id), {

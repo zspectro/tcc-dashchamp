@@ -15,6 +15,7 @@ _VALIDADE_TICKET = 60
 
 @st.cache_resource(show_spinner=False)
 def _tickets():
+    # compartilha os tickets entre o streamlit e a rota que grava o cookie
     return {}, Lock()
 
 
@@ -35,6 +36,7 @@ def consumir_ticket(chave):
         return None
     tickets, lock = _tickets()
     with lock:
+        # retira o ticket ao ler para que ele só possa ser usado uma vez
         registro = tickets.pop(chave, None)
     if registro and registro[1] > monotonic():
         return registro[0]
@@ -48,6 +50,7 @@ def restaurar_sessao():
 
     agora = time()
     sessao = st.session_state.get("sessao_verificada")
+    # reutiliza por até cinco minutos a verificação de uma sessão válida
     if sessao and sessao["exp"] > agora and sessao["conferida_em"] + 300 > agora:
         return sessao
 
@@ -67,6 +70,7 @@ def solicitar_logout():
     st.session_state.alteracao_sessao = {"acao": "sair"}
 
 
+# pede ao navegador para atualizar o cookie e recarregar o app
 _ALTERAR_COOKIE = st.components.v2.component(
     "dashchamp_alterar_cookie",
     html='<p id="status" role="status"></p>',

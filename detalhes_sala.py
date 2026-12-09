@@ -46,6 +46,7 @@ def detalhes_sala(db, uid, sala_id):
     prazo_terminou = bool(dados_rodada.get("encerradaEm")) or not em_prazo(
         sala_data.get("fechaEm"), datetime.datetime.now(datetime.timezone.utc),
     )
+    # tenta encerrar a sala ao abrir seus detalhes após o fim do prazo
     if prazo_terminou and not sala_data.get("encerradaEm"):
         try:
             encerrar_rodadas(db, rodadas_apuradas=(rodada,) if rodada is not None else (), salas=(sala_doc,))
@@ -64,6 +65,7 @@ def detalhes_sala(db, uid, sala_id):
 
     col1, col2, col3 = st.columns(3, gap="large")
     dono_uid = sala_data["donoUid"]
+    # usa os nomes salvos na sala se o firebase auth estiver indisponível
     nomes = {jogador_uid: dados.get("nome") or "Sem nome" for jogador_uid, dados in participantes.items()}
     try:
         usuarios = auth.get_users([auth.UidIdentifier(jogador_uid) for jogador_uid in participantes])

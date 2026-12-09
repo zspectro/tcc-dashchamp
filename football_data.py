@@ -27,6 +27,7 @@ def consultar_football_data(endpoint, *, params=None):
         )
         resposta.raise_for_status()
         dados = resposta.json()
+    # mostra mensagens específicas para problemas de acesso e limite de consultas
     except requests.HTTPError as erro:
         status = erro.response.status_code
         if status in (401, 403):
@@ -41,6 +42,7 @@ def consultar_football_data(endpoint, *, params=None):
     except requests.RequestException as erro:
         raise ErroFootballData("Falha na conexão com a football-data.org. Tente novamente.") from erro
 
+    # as telas esperam receber um objeto json da api
     if not isinstance(dados, dict):
         raise ErroFootballData("A football-data.org retornou uma resposta inválida.")
     return dados

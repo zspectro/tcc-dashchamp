@@ -15,6 +15,7 @@ from rodadas_admin import mostrar_painel_administrador
 from estatisticas import mostrar_estatisticas_usuario, registrar_atividade
 from sessoes import concluir_alteracao_sessao, preparar_login, restaurar_sessao
 
+# evita inicializar o firebase de novo quando a página é executada
 if not firebase_admin._apps:
     cred = credentials.Certificate('serviceAccountKey.json')
     firebase_admin.initialize_app(cred)
@@ -34,6 +35,7 @@ def _ir_para_autenticacao(tela):
     st.session_state.tela = tela
 
 
+# conclui a troca do cookie antes de escolher a tela que será exibida
 concluir_alteracao_sessao()
 sessao = restaurar_sessao()
 if sessao:
@@ -45,6 +47,7 @@ elif not st.session_state.get("admin_autenticado"):
     if st.session_state.get("tela") not in ("login", "cadastro"):
         st.session_state.tela = "login"
 
+# lê a tela pedida no link e limpa o parâmetro em seguida
 tela_url = st.query_params.get("tela")
 if tela_url in ("cadastro", "login"):
     del st.query_params["tela"]
@@ -71,7 +74,7 @@ st.html(f"""
     </style>
 """)
 
-##resto do css
+# aplica os estilos compartilhados pelas telas
 st.markdown(
     """
     <style>
@@ -286,6 +289,7 @@ def fazer_login(email, senha):
 
     return resposta
 
+# exibe a tela indicada no estado da sessão
 if st.session_state.tela == "login":
 
     esquerda, centro, direita = st.columns([1, 1, 1])

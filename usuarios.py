@@ -22,6 +22,7 @@ def totais_medalhas(dados):
 def _salvar_dados(transacao, referencia, dados):
     atuais = referencia.get(transaction=transacao).to_dict() or {}
     alteracoes = dict(dados)
+    # preenche apenas os contadores que ainda não existem no perfil
     alteracoes.update({campo: 0 for _, _, campo in MEDALHAS if campo not in atuais})
     if alteracoes:
         transacao.set(referencia, alteracoes, merge=True)
@@ -41,6 +42,7 @@ def salvar_usuario(db, usuario):
 def sincronizar_usuario(db, usuario):
     try:
         salvar_usuario(db, usuario)
+    # registra a falha de sincronização para que o fluxo possa continuar
     except GoogleAPIError as erro:
         logger.warning("Falha na sincronização do usuário com o Firestore (%s)", type(erro).__name__)
 
@@ -57,6 +59,7 @@ if __name__ == "__main__":
         salvar_usuario(db, usuario)
         total += 1
 
+    # completa os contadores também nos perfis que já estavam no banco
     perfis = list(db.collection("usuarios").select([campo for _, _, campo in MEDALHAS]).stream())
     for perfil in perfis:
         if any(campo not in perfil.to_dict() for _, _, campo in MEDALHAS):

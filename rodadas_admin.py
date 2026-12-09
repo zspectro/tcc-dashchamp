@@ -23,6 +23,7 @@ def criar_rodada_teste(db, numero, jogos):
 
     rodada = db.collection("rodadas").document()
     inicio = min(jogo["inicioEm"] for jogo in jogos)
+    # grava a rodada e os dez jogos de uma vez
     lote = db.batch()
     lote.create(rodada, {"numero": numero, "temporada": inicio.year, "aberta": "sim", "teste": True})
     for indice, jogo in enumerate(jogos, start=1):
@@ -37,6 +38,7 @@ def remover_rodada(transacao, db, rodada_ref):
     if not rodada.exists:
         raise ValueError("Rodada não encontrada.")
 
+    # preserva os jogos quando há salas vinculadas à rodada
     salas = consulta_salas_da_rodada(db, rodada, transacao).limit(1)
     if next(salas.stream(transaction=transacao), None) is not None:
         transacao.update(rodada_ref, {"aberta": "nao", "removidaEm": firestore.SERVER_TIMESTAMP})
@@ -119,6 +121,7 @@ def _mostrar_apuracao(db):
             st.success(f"Rodada {rodada} · {atualizados} jogo(s), {corrigidos} palpite(s) e {encerradas} sala(s) encerrada(s).")
 
     st.subheader("Apuração manual")
+    # inclui rodadas removidas porque elas ainda podem ter salas a apurar
     rodada = _selecionar_rodada(db, "rodada_para_apurar", incluir_removidas=True)
     if rodada is None:
         return
@@ -196,7 +199,7 @@ def _mostrar_remocao(db):
 def mostrar_painel_administrador(db):
     st.title("Administração")
     
-    # abas sempre verdes (selecionada, não selecionada e hover)
+    # mantém a cor das abas em todos os estados
     st.markdown(
         """
         <style>
@@ -227,6 +230,7 @@ def mostrar_painel_administrador(db):
         ["Cadastrar rodada", "Apurar rodada", "Remover rodada", "Estatísticas"],
         key="aba_admin_rodadas", on_change="rerun",
     )
+    # carrega apenas o conteúdo da aba aberta
     for aba, mostrar in zip(abas, (_mostrar_cadastro, _mostrar_apuracao, _mostrar_remocao, mostrar_estatisticas)):
         if aba.open:
             with aba:

@@ -9,7 +9,7 @@ from salas_db import consulta_salas_da_rodada, encerrar_rodadas
 
 
 def _palpites_pendentes(db, jogos, ids_rodadas):
-    # pega os palpites confirmados que ainda precisam ser corrigidos
+    # busca apenas palpites confirmados que ainda precisam de correção
     for sala in db.collection("salas").stream():
         dados = sala.to_dict()
         if dados.get("encerradaEm") or str(dados.get("rodadaId")) not in ids_rodadas:
@@ -20,16 +20,15 @@ def _palpites_pendentes(db, jogos, ids_rodadas):
                 continue
             palpites_ref = colecao_palpites(participante.reference, dados_participante)
             for palpite in palpites_ref.where(filter=FieldFilter("pontosRecebidos", "==", None)).stream():
-                # o documento do palpite usa o mesmo id do jogo dentro da rodada
+                # o palpite usa o mesmo id do jogo dentro da rodada
                 chave = palpite.to_dict().get("rodadaId"), palpite.id
                 if chave in jogos:
-                    # entrega um palpite por vez para a apuração
                     yield jogos[chave], participante.reference, palpite.reference
 
 
 def _registrar_resultado(transacao, jogo_ref, resultado):
     jogo = jogo_ref.get(transaction=transacao).to_dict() or {}
-    # mantém o resultado se ele já estiver no banco
+    # preserva o resultado que já foi registrado
     if not jogo or jogo.get("resultado") is not None:
         return False
     transacao.update(jogo_ref, {"resultado": resultado})
@@ -39,7 +38,7 @@ def _registrar_resultado(transacao, jogo_ref, resultado):
 def _corrigir_palpite(transacao, jogo_ref, participante_ref, palpite_ref, resultado_ge):
     jogo = jogo_ref.get(transaction=transacao).to_dict() or {}
     palpite = palpite_ref.get(transaction=transacao).to_dict() or {}
-    # confere se o jogo tem o resultado esperado e se o palpite ainda está pendente
+    # confere se o resultado ainda é o mesmo e se o palpite continua pendente
     if (
         jogo.get("resultado") != resultado_ge
         or palpite.get("palpite") not in PALPITES
@@ -47,13 +46,11 @@ def _corrigir_palpite(transacao, jogo_ref, participante_ref, palpite_ref, result
     ):
         return False
 
-    # a comparação vira 1 ponto para acerto e 0 para erro
+    # cada acerto vale um ponto
     pontos = int(palpite["palpite"] == resultado_ge)
-    # grava a correção e a pontuação de uma vez só para evitar ponto em dobro
-    # o horário da correção vem do próprio banco
+    # grava a correção e a pontuação juntas para evitar pontos em dobro
     transacao.update(palpite_ref, {"pontosRecebidos": pontos, "corrigidaEm": firestore.SERVER_TIMESTAMP})
     if pontos:
-        # soma o ponto direto no total mais recente guardado no banco
         transacao.update(participante_ref, {"pontos": firestore.Increment(pontos)})
     return True
 
@@ -67,6 +64,7 @@ def _gravar_resultados_manuais(transacao, rodada_ref, resultados):
     if not jogos or jogos.keys() != resultados.keys() or any(valor not in PALPITES for valor in resultados.values()):
         raise ValueError("Selecione um resultado para cada jogo da rodada.")
 
+    # valida a rodada inteira antes de registrar os resultados pendentes
     agora = datetime.now(timezone.utc)
     pendentes = []
     for jogo_id, jogo in jogos.items():
@@ -109,7 +107,7 @@ def apurar_palpites(db):
 
     ids_rodadas = {str(numero)}  # algumas salas antigas guardam só o número da rodada
     jogos = {}
-    # a transação pode tentar de novo se outra execução mexer no mesmo jogo
+    # a transação pode repetir a gravação se outra execução alterar o jogo
     registrar = firestore.transactional(_registrar_resultado)
     atualizados = 0
 
@@ -119,20 +117,19 @@ def apurar_palpites(db):
         for doc in rodada.reference.collection("jogos").stream():
             jogo = doc.to_dict()
             inicio = jogo.get("inicioEm")
-            # se faltar a temporada, usa o ano em que o jogo começa
+            # usa o ano do jogo quando a rodada não tem temporada cadastrada
             temporada = temporada_rodada or (inicio.year if isinstance(inicio, datetime) else None)
             mandante, visitante = jogo.get("mandante"), jogo.get("visitante")
             if not str(temporada).isdecimal() or not mandante or not visitante:
                 continue
 
-            # compara o ano e os dois times para achar o mesmo jogo no ge
+            # cruza temporada e times para localizar o confronto no ge
             confronto = int(temporada), normalizar_time(mandante), normalizar_time(visitante)
             resultado = resultados.get(confronto)
             if resultado is None:
                 continue
-            # só soma 1 quando um resultado novo é gravado
             atualizados += registrar(db.transaction(), doc.reference, resultado)
-            # inclui jogos com resultado já salvo para corrigir palpites que ficaram pendentes
+            # inclui resultados já salvos para corrigir palpites que ficaram pendentes
             jogos[rodada.id, doc.id] = (doc.reference, resultado)
 
     if not jogos:
@@ -141,7 +138,6 @@ def apurar_palpites(db):
             return numero, 0, 0, len(encerradas)
         raise ValueError(f"Nenhum dos jogos encerrados da rodada {numero} foi encontrado no banco de dados.")
 
-    # corrige só os palpites dos jogos que foram conferidos no ge
     corrigir = firestore.transactional(_corrigir_palpite)
     corrigidos = 0
     for (jogo_ref, resultado), participante_ref, palpite_ref in _palpites_pendentes(db, jogos, ids_rodadas):

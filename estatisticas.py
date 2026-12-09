@@ -20,6 +20,7 @@ ATIVIDADE_DIARIA = "atividade_diaria"
 def registrar_atividade(db, uid):
     hoje = datetime.now(FUSO_BRASILIA).date()
     dia = hoje.isoformat()
+    # usa um registro por usuário e por dia para evitar contagens repetidas
     registro = f"{dia}_{uid}"
     if st.session_state.get("atividade_registrada") == registro:
         return
@@ -135,6 +136,7 @@ def mostrar_estatisticas_usuario(db, uid):
         st.warning("Não foi possível carregar suas estatísticas. Tente novamente.")
         return
 
+    # calcula os percentuais apenas sobre os palpites já apurados
     apurados = acertos + erros
     percentual_acertos = acertos / apurados if apurados else 0
     percentual_erros = erros / apurados if apurados else 0
@@ -161,6 +163,7 @@ def consultar_ranking_global(_db):
         if dados.get("nome"):
             nomes[uid] = dados["nome"]
 
+    # busca os nomes atualizados só para quem ficou entre os dez primeiros
     melhores = sorted(totais, key=lambda uid: (-totais[uid], uid))[:10]
     if not melhores:
         return []

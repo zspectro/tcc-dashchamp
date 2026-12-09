@@ -24,7 +24,7 @@ def _opcoes(jogo):
 
 
 def _mostrar_palpites(jogos_ref, palpites_ref):
-    # usa o id de cada jogo para achar o palpite na hora de mostrar a partida
+    # usa o id do jogo para ligar cada partida ao palpite salvo
     palpites = {doc.id: doc.to_dict() for doc in palpites_ref.stream()}
     for doc in jogos_ref.order_by("inicioEm").stream():
         jogo = doc.to_dict()
@@ -36,7 +36,7 @@ def _mostrar_palpites(jogos_ref, palpites_ref):
             partida.caption(formatar_data_brasilia(jogo["inicioEm"]))
             palpite = _opcoes(jogo).get(palpite_salvo.get("palpite"), "Sem palpite")
             partida.write(f"Seu palpite: {palpite}")
-            # valor vazio ainda está pendente e zero é um erro já corrigido
+            # zero indica um erro apurado e um valor vazio indica um palpite pendente
             if pontos is None:
                 situacao.info("Aguardando apuração")
             elif pontos > 0:
@@ -62,7 +62,7 @@ def mostrar_pagina_palpites(db, uid, sala_id):
         return
 
     jogos_ref = rodada.reference.collection("jogos")
-    # depois de confirmar, o jogador acompanha a situação dos palpites
+    # depois da confirmação o jogador só pode acompanhar os palpites
     dados_participante = participante.to_dict()
     if palpites_confirmados(dados_participante):
         if sala.get("encerradaEm"):

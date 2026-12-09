@@ -9,6 +9,7 @@ from sessoes import COOKIE_SESSAO, DURACAO_SESSAO, ROTA_SESSAO, consumir_ticket
 
 
 async def atualizar_cookie(request):
+    # aceita apenas pedidos em json vindos do próprio app
     origem = urlsplit(request.headers.get("origin", ""))
     if (
         origem.netloc != request.url.netloc
@@ -25,12 +26,14 @@ async def atualizar_cookie(request):
         return Response(status_code=400)
 
     resposta = Response(status_code=204, headers={"Cache-Control": "no-store"})
+    # mantém o cookie no caminho do app inclusive se ele estiver em um subdiretório
     caminho = request.url.path.rsplit("/", 1)[0] + "/"
     seguro = request.url.scheme == "https"
 
     if dados.get("acao") == "sair":
         resposta.delete_cookie(COOKIE_SESSAO, path=caminho, httponly=True, secure=seguro)
     elif dados.get("acao") == "entrar":
+        # troca o ticket de login pelo cookie de sessão
         cookie = consumir_ticket(dados.get("chave"))
         if not cookie:
             return Response(status_code=401)
@@ -44,6 +47,7 @@ async def atualizar_cookie(request):
     return resposta
 
 
+# carrega a interface do streamlit e registra a rota de sessão
 app = st.App(
     str(Path(__file__).with_name("interface.py")),
     routes=[Route(f"/{ROTA_SESSAO}", atualizar_cookie, methods=["POST"])],

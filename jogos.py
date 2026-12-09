@@ -9,11 +9,13 @@ from football_data import ErroFootballData, consultar_football_data
 BRASILEIRAO = "/competitions/BSA"
 FUSO_BRASILIA = ZoneInfo("America/Sao_Paulo")
 DIAS_A_FRENTE = 7
+# guarda as respostas da api por 30 minutos para evitar consultas repetidas
 TEMPO_CACHE = 1800
 DIAS_DA_SEMANA = (
     "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira",
     "Sexta-feira", "Sábado", "Domingo",
 )
+# usa os nomes pelos quais os times são mais conhecidos
 NOMES_POPULARES = {
     "Cruzeiro EC": "Cruzeiro",
     "EC Bahia": "Bahia",
@@ -44,7 +46,7 @@ def _buscar_partidas(hoje, ultimo_dia):
         f"{BRASILEIRAO}/matches",
         params={
             "dateFrom": hoje.isoformat(),
-            # dateTo é exclusivo em UTC. Os jogos à noite podem cair no dia seguinte em UTC.
+            # amplia a busca para incluir jogos noturnos que viram o dia em utc
             "dateTo": (ultimo_dia + timedelta(days=2)).isoformat(),
             "status": "TIMED",
         },
@@ -72,6 +74,7 @@ def obter_jogos_por_dia():
         if partida.get("status") != "TIMED" or not data_utc:
             continue
 
+        # usa o horário de brasília para filtrar e agrupar os jogos
         inicio = datetime.fromisoformat(data_utc.replace("Z", "+00:00"))
         inicio = inicio.astimezone(FUSO_BRASILIA)
         if inicio < agora or inicio.date() > ultimo_dia:
@@ -92,6 +95,7 @@ def obter_jogos_por_dia():
             "horario": inicio.strftime("%H:%M"),
         })
 
+    # ordena os dias por data e os jogos de cada dia por horário
     return [
         (_rotulo_dia(dia, hoje), sorted(jogos, key=lambda jogo: jogo["horario"]))
         for dia, jogos in sorted(por_dia.items())

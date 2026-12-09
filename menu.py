@@ -13,6 +13,7 @@ from noticias import obter_noticias_por_tema
 
 def _mover_carrossel(chave: str, direcao: int, quantidade: int) -> None:
     indice_atual = st.session_state.get(chave, 0)
+    # o carrossel volta ao início depois da última notícia
     st.session_state[chave] = (indice_atual + direcao) % quantidade
 
 
@@ -125,7 +126,7 @@ def _mostrar_carrossel_do_tema(noticias: list[dict], numero_aba: int) -> None:
         st.info("Nenhuma notícia recente encontrada para este tema.")
         return
 
-    # abas sempre verdes (selecionada, não selecionada e hover)
+    # mantém a cor das abas em todos os estados
     st.markdown(
         """
         <style>
@@ -152,7 +153,7 @@ def _mostrar_carrossel_do_tema(noticias: list[dict], numero_aba: int) -> None:
         unsafe_allow_html=True,
     )
     
-    chave = f"noticia_atual_{numero_aba}"  # cada aba lembra a própria posição
+    chave = f"noticia_atual_{numero_aba}"  # cada aba guarda sua própria posição
     quantidade = len(noticias)
     indice = st.session_state.get(chave, 0) % quantidade
     st.session_state[chave] = indice
@@ -279,7 +280,7 @@ def mostrar_menu(db):
     with col1:
         with st.container(key="container1", height=600):
             
-            # abas sempre verdes (selecionada, não selecionada e hover)
+            # mantém as abas verdes em todos os estados
             st.markdown(
                 """
                 <style>

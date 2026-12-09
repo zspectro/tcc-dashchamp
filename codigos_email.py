@@ -52,6 +52,7 @@ def _reservar_envio(transacao, referencia):
     inicio = dados.get("inicio_janela", agora)
     total = dados.get("total", 0)
 
+    # limita os envios por endereço a um por minuto e cinco por hora
     if dados and agora - dados["ultimo_envio"] < timedelta(minutes=1):
         return "Aguarde um minuto entre os envios para este e-mail."
     if agora - inicio >= timedelta(hours=1):
@@ -65,6 +66,7 @@ def _reservar_envio(transacao, referencia):
 
 def _enviar_mensagem(servidor, porta, usuario, senha, mensagem):
     contexto = ssl.create_default_context()
+    # na porta 465 a conexão já começa protegida por tls
     if porta == 465:
         conexao = smtplib.SMTP_SSL(servidor, porta, timeout=10, context=contexto)
     else:
@@ -117,6 +119,7 @@ def solicitar_codigo(db, chave, email, finalidade):
             "Se você não fez esta solicitação, ignore este e-mail.\n"
         )
 
+        # usa um hash do endereço para identificar o limite no banco
         identificador = hashlib.sha256(destino.addr_spec.casefold().encode()).hexdigest()
         referencia = db.collection("limites_codigo_email").document(identificador)
         erro = _reservar_envio(db.transaction(), referencia)
@@ -130,6 +133,7 @@ def solicitar_codigo(db, chave, email, finalidade):
         st.error("Não foi possível enviar o código. Tente novamente em instantes.")
         return False
 
+    # guarda o código na sessão apenas depois que o email é enviado
     st.session_state[chave] = CodigoEmail(email, codigo, monotonic() + VALIDADE_MINUTOS * 60)
     return True
 

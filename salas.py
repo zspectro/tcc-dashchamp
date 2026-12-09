@@ -34,6 +34,7 @@ def _sala_disponivel(dados, agora, codigo=None):
 
 
 def _listar_salas(db, uid):
+    # separa as participações em andamento o histórico e as salas abertas para entrada
     minhas_salas = {}
     salas_antigas = {}
     salas_disponiveis = []
@@ -72,6 +73,7 @@ def _registrar_participante(transacao, db, sala_ref, uid, nome_usuario, codigo=N
         return "Esta sala não está disponível para entrada."
 
     participantes = sala_ref.collection("participantes")
+    # confere as vagas na mesma transação que registra a entrada
     jogadores = list(participantes.stream(transaction=transacao))
     if any(jogador.id == uid for jogador in jogadores):
         return None
@@ -108,6 +110,7 @@ def _criar_sala(transacao, sala_ref, rodada_ref, uid, nome_usuario, dados):
     if rodada.get("aberta") != "sim" or rodada.get("encerradaEm"):
         return "Esta rodada está fechada para novas salas."
 
+    # o primeiro jogo define o horário de fechamento da sala
     jogos = rodada_ref.collection("jogos").order_by("inicioEm").limit(1)
     primeiro = next(jogos.stream(transaction=transacao), None)
     jogo = primeiro.to_dict() if primeiro is not None else {}
@@ -233,6 +236,7 @@ def salas(db, uid):
         if not salas_disponiveis:
             st.caption("Nenhuma sala pública disponível.")
 
+        # reutiliza o número da rodada nas salas vinculadas a ela
         numeros_rodadas = {}
         for sala, dados, total in salas_disponiveis:
             rodada_id_sala = dados.get("rodadaId")
