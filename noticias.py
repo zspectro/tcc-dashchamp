@@ -1,5 +1,6 @@
 import re
 from datetime import datetime, timedelta
+from unicodedata import combining, normalize
 from urllib.parse import urlencode, urljoin
 
 import requests
@@ -37,9 +38,17 @@ def _limpar(texto):
     return " ".join(texto.split())
 
 
+def _palavras(texto):
+    # separa palavras inteiras ignorando maiúsculas e acentos
+    normalizado = normalize("NFD", texto.casefold())
+    sem_acentos = "".join(letra for letra in normalizado if not combining(letra))
+    return set(re.findall(r"[^\W_]+", sem_acentos))
+
+
 @st.cache_data(ttl=TEMPO_CACHE, show_spinner=False)
 def buscar_noticias(termo):
     data_limite = datetime.now() - timedelta(days=DIAS_RECENTES)
+    palavras_buscadas = _palavras(termo)
 
     # a busca da ebc usa sort vazio para a opção mais recentes
     url = f"{URL_BUSCA}?{urlencode({'q': termo, 'sort': ''})}"
@@ -53,9 +62,14 @@ def buscar_noticias(termo):
     noticias = []
     for item in sopa.select("ul li"):
         link = item.find("a", href=True)
-        titulo = item.find(["h2", "h3", "h4"])
+        elemento_titulo = item.find(["h2", "h3", "h4"])
         info_data = item.select_one("p.info-new")
-        if not link or not titulo or not info_data:
+        if not link or not elemento_titulo or not info_data:
+            continue
+
+        # ignora a notícia quando nenhuma palavra da busca aparece no título
+        titulo = _limpar(elemento_titulo.get_text(" ", strip=True))
+        if palavras_buscadas.isdisjoint(_palavras(titulo)):
             continue
 
         # mantém apenas notícias recentes com uma data válida
@@ -72,7 +86,7 @@ def buscar_noticias(termo):
 
         imagem = item.find("img")
         noticias.append({
-            "titulo": _limpar(titulo.get_text(" ", strip=True)),
+            "titulo": titulo,
             "resumo": resumo[:300],
             "url": urljoin("https://agenciabrasil.ebc.com.br/", link["href"]),
             "imagem": urljoin("https://busca.ebc.com.br/", imagem["src"]) if imagem and imagem.get("src") else None,
