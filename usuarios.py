@@ -7,11 +7,26 @@ from google.api_core.exceptions import GoogleAPIError
 
 
 logger = logging.getLogger(__name__)
+_COLECAO_FOTOS_PERFIL = "fotos_perfil"
 MEDALHAS = (
     ("🥇", "Ouro", "medalhas_ouro"),
     ("🥈", "Prata", "medalhas_prata"),
     ("🥉", "Bronze", "medalhas_bronze"),
 )
+
+
+def salvar_foto_perfil(db, uid, foto):
+    db.collection(_COLECAO_FOTOS_PERFIL).document(uid).set({"imagem": foto})
+
+
+def obter_fotos_perfil(db, uids):
+    colecao = db.collection(_COLECAO_FOTOS_PERFIL)
+    referencias = [colecao.document(uid) for uid in uids]
+    return {
+        doc.id: doc.get("imagem")
+        for doc in db.get_all(referencias)
+        if doc.exists
+    }
 
 
 def totais_medalhas(dados):

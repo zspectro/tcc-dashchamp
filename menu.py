@@ -148,6 +148,38 @@ def _mostrar_carrossel_do_tema(noticias: list[dict], numero_aba: int) -> None:
             .st-key-container2 [data-testid="stTab"][aria-selected="true"]::after {
             background-color: #1B8A3A !important;
             }
+
+            .stVerticalBlock[class*="st-key-carrossel_noticias_"] {
+                display: grid;
+                grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
+                gap: 0.5rem;
+                align-items: center;
+            }
+
+            .stVerticalBlock[class*="st-key-carrossel_noticias_"] .stButton button {
+                width: 100%;
+                min-height: 4.5rem;
+                padding: 0.25rem;
+                background-color: var(--menu-botao);
+                color: var(--menu-icone);
+            }
+
+            .stVerticalBlock[class*="st-key-carrossel_noticias_"] .stButton button:enabled:hover {
+                background-color: var(--menu-botao-hover);
+            }
+
+            .stVerticalBlock[class*="st-key-carrossel_noticias_"] .stButton button:disabled {
+                opacity: 0.45;
+            }
+
+            .stVerticalBlock[class*="st-key-carrossel_noticias_"] .stButton button p {
+                position: absolute;
+                width: 1px;
+                height: 1px;
+                overflow: hidden;
+                clip-path: inset(50%);
+                white-space: nowrap;
+            }
         </style>
         """,
         unsafe_allow_html=True,
@@ -159,31 +191,32 @@ def _mostrar_carrossel_do_tema(noticias: list[dict], numero_aba: int) -> None:
     st.session_state[chave] = indice
     noticia = noticias[indice]
 
-    st.markdown(
-        _html_card_noticia(noticia, indice, quantidade),
-        unsafe_allow_html=True,
-    )
-    st.link_button(
-        "Ler notícia na Agência Brasil",
-        noticia["url"],
-        width="stretch",
-    )
-
-    with st.container(horizontal=True, horizontal_alignment="distribute"):
+    with st.container(key=f"carrossel_noticias_{numero_aba}"):
         st.button(
-            "Anterior",
+            "Notícia anterior",
+            icon=":material/chevron_left:",
             key=f"noticia_anterior_{numero_aba}",
             on_click=_mover_carrossel,
             args=(chave, -1, quantidade),
             disabled=quantidade < 2,
+            width="stretch",
+            wrap=True,
+        )
+        st.markdown(
+            _html_card_noticia(noticia, indice, quantidade),
+            unsafe_allow_html=True,
         )
         st.button(
-            "Próxima",
+            "Próxima notícia",
+            icon=":material/chevron_right:",
             key=f"noticia_proxima_{numero_aba}",
             on_click=_mover_carrossel,
             args=(chave, 1, quantidade),
             disabled=quantidade < 2,
+            width="stretch",
+            wrap=True,
         )
+    st.link_button("Ler notícia na Agência Brasil", noticia["url"], width="stretch")
 
 
 def _mostrar_classificacao():

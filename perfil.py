@@ -1,15 +1,15 @@
 from html import escape
+from io import BytesIO
 
 import streamlit as st
 from firebase_admin import auth, exceptions
-from google.api_core.exceptions import GoogleAPICallError
+from google.api_core.exceptions import GoogleAPICallError, GoogleAPIError
+from PIL import Image, ImageOps
 
 from sessoes import solicitar_logout
-from usuarios import MEDALHAS, sincronizar_usuario, totais_medalhas
-
-
-def _salvar_tema():
-    st.session_state.tema = st.session_state.tema_widget
+from usuarios import (
+    MEDALHAS, obter_fotos_perfil, salvar_foto_perfil, sincronizar_usuario, totais_medalhas,
+)
 
 
 def limpar_edicao_perfil(uid=None):
@@ -18,6 +18,7 @@ def limpar_edicao_perfil(uid=None):
         st.session_state.pop(f"codigo_senha_{uid}", None)
     st.session_state.pop("editando_senha", None)
     st.session_state.pop("editando_nome", None)
+    st.session_state.pop("editando_foto", None)
 
 
 def _voltar_para_menu():
@@ -75,6 +76,46 @@ def _alterar_senha(usuario):
             st.rerun()
 
 
+def _preparar_foto(arquivo):
+    with Image.open(arquivo, formats=("JPEG", "PNG", "WEBP")) as imagem:
+        if imagem.width * imagem.height > 20_000_000:
+            raise ValueError("imagem com mais de 20 megapixels")
+        # ajusta a orientação e recorta a foto antes de gravar uma versão menor
+        orientada = ImageOps.exif_transpose(imagem).convert("RGBA")
+        foto = ImageOps.fit(orientada, (256, 256), Image.Resampling.LANCZOS)
+        foto.info.clear()
+        saida = BytesIO()
+        foto.save(saida, format="PNG")
+        return saida.getvalue()
+
+
+def _editar_foto(db, uid):
+    with st.form("editar_foto", enter_to_submit=False):
+        arquivo = st.file_uploader("Nova foto", type=("jpg", "jpeg", "png", "webp"), max_upload_size=5)
+        salvar = st.form_submit_button("Salvar foto", type="primary")
+    if not salvar:
+        return
+    if arquivo is None:
+        st.error("Escolha uma foto para salvar.")
+        return
+
+    try:
+        foto = _preparar_foto(arquivo)
+    except (Image.DecompressionBombError, OSError, SyntaxError, ValueError):
+        st.error("Escolha uma imagem JPG, PNG ou WebP válida com até 20 megapixels.")
+        return
+
+    try:
+        with st.spinner("Salvando sua foto..."):
+            salvar_foto_perfil(db, uid, foto)
+    except GoogleAPIError:
+        st.error("Não foi possível salvar a foto. Tente novamente.")
+    else:
+        st.session_state.editando_foto = False
+        st.session_state.aviso_perfil = "Foto atualizada nas suas salas."
+        st.rerun()
+
+
 def _mostrar_dados(db, usuario):
     aviso = st.session_state.pop("aviso_perfil", None)
     if aviso:
@@ -117,20 +158,22 @@ def _mostrar_dados(db, usuario):
 
     esquerda, direita = st.columns([3, 1], vertical_alignment="center")
     esquerda.markdown('<h3 class="texto">Foto de perfil</h3>', unsafe_allow_html=True)
-    direita.button("Alterar", key="alterar_foto_button")
+    foto = usuario.photo_url
+    try:
+        foto = obter_fotos_perfil(db, (usuario.uid,)).get(usuario.uid) or foto
+    except GoogleAPIError:
+        esquerda.warning("Não foi possível carregar sua foto.")
+    if foto:
+        esquerda.image(foto, width=80)
+    else:
+        esquerda.markdown(":material/account_circle:")
 
-    esquerda, direita = st.columns([3, 1], vertical_alignment="center")
-    esquerda.markdown('<h3 class="texto">Alterar tema</h3>', unsafe_allow_html=True)
-    temas = ("Escuro", "Claro")
-    tema_atual = st.session_state.get("tema", "Escuro")
-    direita.selectbox(
-        "Escolha o tema",
-        temas,
-        index=temas.index(tema_atual),
-        key="tema_widget",
-        on_change=_salvar_tema,
-        label_visibility="collapsed",
-    )
+    editando_foto = st.session_state.get("editando_foto", False)
+    if direita.button("Cancelar" if editando_foto else "Alterar", key="alterar_foto_button"):
+        st.session_state.editando_foto = not editando_foto
+        st.rerun()
+    if editando_foto:
+        _editar_foto(db, usuario.uid)
 
 
 def perfil(db):

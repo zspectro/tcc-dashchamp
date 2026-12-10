@@ -58,7 +58,13 @@ db = firestore.Client.from_service_account_json('serviceAccountKey.json')
 if sessao:
     registrar_atividade(db, sessao["uid"])
 
-if st.session_state.get("tema", "Escuro") == "Claro":
+with st.container(key="seletor_tema"):
+    tema = st.selectbox(
+        "Tema", ("Escuro", "Claro"), key="tema", bind="query-params",
+        format_func=lambda opcao: f"Tema {opcao.lower()}", label_visibility="collapsed",
+    )
+
+if tema == "Claro":
     fundo, botao_menu, icone_menu, botao_menu_hover = "#ffffff", "#e6f4e8", "#245b32", "#cee8d2"
 else:
     fundo, botao_menu, icone_menu, botao_menu_hover = "#0e1117", "#244b32", "#d9f7de", "#31613f"
@@ -67,19 +73,62 @@ st.html(f"""
     <style>
         .stApp {{
             background-color: {fundo};
+            --acao-fundo: {"#267137" if tema == "Claro" else "#4CAF50"};
+            --acao-texto-azul: {"#07568b" if tema == "Claro" else "#0099ff"};
             --menu-botao: {botao_menu};
             --menu-icone: {icone_menu};
             --menu-botao-hover: {botao_menu_hover};
         }}
+        .st-key-seletor_tema {{
+            position: fixed;
+            inset-block-start: 3.5rem;
+            inset-inline-end: clamp(1rem, 4vw, 3rem);
+            width: 10rem;
+            z-index: 10;
+        }}
+        .stMainBlockContainer:has(.st-key-seletor_tema) {{
+            padding-block-start: 7rem;
+        }}
     </style>
 """)
+
+if tema == "Claro":
+    st.html("""
+        <style>
+            .stApp {
+                --texto-principal: #1f2937;
+                --titulo-sala: var(--texto-principal);
+            }
+
+            .stApp .stMain :is(
+                [data-testid="stHeading"] :is(h1, h2, h3, h4, h5, h6),
+                [data-testid="stMarkdown"] [data-testid="stMarkdownContainer"],
+                [data-testid="stText"] > span,
+                [data-testid="stWidgetLabel"],
+                [data-testid="stRadioOption"] [data-testid="stMarkdownContainer"],
+                [data-testid="stMetricLabel"],
+                [data-testid="stMetricValue"],
+                [data-testid="stExpander"] summary,
+                [data-testid="stSpinner"]
+            ) {
+                color: var(--texto-principal);
+            }
+
+            .stApp .stMain [data-testid="stCaptionContainer"] { color: #4b5563; }
+
+            .stApp .stMain [data-testid="stAlertContentInfo"] { color: #174b79; }
+            .stApp .stMain [data-testid="stAlertContentSuccess"] { color: #14532d; }
+            .stApp .stMain [data-testid="stAlertContentWarning"] { color: #713f12; }
+            .stApp .stMain [data-testid="stAlertContentError"] { color: #8b1d24; }
+        </style>
+    """)
 
 # aplica os estilos compartilhados pelas telas
 st.markdown(
     """
     <style>
         div.stButton > button {
-            background-color: #4CAF50;
+            background-color: var(--acao-fundo);
             color: white;
             border-radius: 10px;
             border: none;
@@ -89,8 +138,12 @@ st.markdown(
             transition: background-color 0.2s ease, transform 0.2s ease;
         }
         
+        div[data-testid="stAlertContentInfo"] p {
+            color: #dfe22b;
+        }
+        
         .stFormSubmitButton button {
-            background-color: #4CAF50;
+            background-color: var(--acao-fundo);
             color: white;
             border-radius: 10px;
             border: none;
@@ -133,7 +186,7 @@ st.markdown(
         }
 
         .titulo-branco {
-            color: #f1eded !important;
+            color: var(--titulo-sala, #f1eded) !important;
         }
         
         .texto {
@@ -142,7 +195,7 @@ st.markdown(
         }
         
         .alterar {
-            color: #0099ff !important;
+            color: var(--acao-texto-azul) !important;
             font-size: 14px;
         }
         
@@ -163,7 +216,7 @@ st.markdown(
         
         .st-key-alterar_nick_button button {
 
-            color: #0099ff !important;
+            color: var(--acao-texto-azul) !important;
             background-color: #f0f0f0 !important;
             width: 130px !important;
             height: 50px  !important;
@@ -175,7 +228,7 @@ st.markdown(
         }
         
         .st-key-alterar_foto_button button {
-            color: #0099ff !important;
+            color: var(--acao-texto-azul) !important;
             background-color: #f0f0f0 !important;
             width: 130px !important;
             height: 50px  !important;
@@ -187,7 +240,7 @@ st.markdown(
         }
         
         .st-key-alterar_senha_button button {
-            color: #0099ff !important;
+            color: var(--acao-texto-azul) !important;
             background-color: #f0f0f0 !important;
             width: 130px !important;
             height: 50px  !important;
@@ -217,14 +270,14 @@ st.markdown(
         .st-key-sala_button button, .st-key-voltar_button, .st-key-logout_button button button {
             width: 230px !important;
             height: 50px;
-            background-color: #4CAF50;
+            background-color: var(--acao-fundo);
             color: white;
         }
         
         .st-key-palpitar_button button {
             width: 280px !important;
             height: 70px;
-            background-color: #4CAF50;
+            background-color: var(--acao-fundo);
             color: white;
             font-size: 26px !important;
         }
@@ -399,6 +452,8 @@ elif st.session_state.tela == "cadastro":
         
 elif st.session_state.tela == "admin" and st.session_state.get("admin_autenticado", False):
     mostrar_painel_administrador(db)
+    with st.container(horizontal=True, horizontal_alignment="center"):
+        st.button("Sair da conta", key="logout_admin", on_click=_ir_para_autenticacao, args=("login",))
 
 elif st.session_state.tela == "menu":
     mostrar_menu(db)

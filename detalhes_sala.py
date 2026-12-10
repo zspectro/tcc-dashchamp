@@ -4,11 +4,11 @@ from html import escape
 
 import streamlit as st
 from firebase_admin import auth, exceptions
-from google.api_core.exceptions import GoogleAPICallError
+from google.api_core.exceptions import GoogleAPICallError, GoogleAPIError
 
 from palpites_db import em_prazo, obter_rodada, palpites_confirmados
 from salas_db import encerrar_rodadas, ordenar_participantes, sair_da_sala
-from usuarios import MEDALHAS
+from usuarios import MEDALHAS, obter_fotos_perfil
 
 MESES = (
     "janeiro", "fevereiro", "março", "abril", "maio", "junho",
@@ -67,12 +67,20 @@ def detalhes_sala(db, uid, sala_id):
     dono_uid = sala_data["donoUid"]
     # usa os nomes salvos na sala se o firebase auth estiver indisponível
     nomes = {jogador_uid: dados.get("nome") or "Sem nome" for jogador_uid, dados in participantes.items()}
+    fotos = {jogador_uid: dados.get("fotoUrl") for jogador_uid, dados in participantes.items()}
     try:
         usuarios = auth.get_users([auth.UidIdentifier(jogador_uid) for jogador_uid in participantes])
     except exceptions.FirebaseError:
         st.warning("Não foi possível consultar os nomes atuais dos participantes.")
     else:
         nomes.update({usuario.uid: usuario.display_name for usuario in usuarios.users if usuario.display_name})
+        fotos.update({usuario.uid: usuario.photo_url for usuario in usuarios.users if usuario.photo_url})
+
+    # lê a foto atual da conta para usar a mesma imagem em todas as salas
+    try:
+        fotos.update(obter_fotos_perfil(db, participantes))
+    except GoogleAPIError:
+        st.warning("Não foi possível carregar as fotos de perfil atualizadas.")
 
     with col1, st.container(border=True, width=600, height="stretch"):
         numero_rodada = dados_rodada.get("numero")
@@ -107,7 +115,7 @@ def detalhes_sala(db, uid, sala_id):
             st.markdown("Pontos", width="content")
         for indice, (jogador_uid, jogador) in enumerate(ordenar_participantes(participantes)):
             with st.container(horizontal=True, vertical_alignment="center"):
-                foto = jogador.get("fotoUrl")
+                foto = fotos.get(jogador_uid)
                 if foto:
                     st.image(foto, width=32)
                 else:

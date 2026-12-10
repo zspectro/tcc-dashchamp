@@ -102,7 +102,10 @@ _ALTERAR_COOKIE = st.components.v2.component(
                 body: JSON.stringify({ acao: data.acao, chave: data.chave }),
             }).then(resposta => {
                 if (!resposta.ok) throw new Error("Falha na sessão")
-                window.location.replace(new URL("./", rota))
+                const destino = new URL("./", rota)
+                const tema = new URLSearchParams(window.location.search).get("tema")
+                if (tema) destino.searchParams.set("tema", tema)
+                window.location.replace(destino)
             }).catch(() => {
                 status.removeAttribute("data-carregando")
                 setTriggerValue("falhou", true)
