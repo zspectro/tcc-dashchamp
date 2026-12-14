@@ -21,9 +21,6 @@ def extrair_resultados(cards, rodada):
     resultados = {}
     pagina = BeautifulSoup("".join(cards), "html.parser")
     jogos = pagina.select(".lista-jogos__jogo")
-    # pula o primeiro jogo da rodada 37 porque ele ficou fora do banco
-    if rodada == 37:
-        jogos = jogos[1:] 
 
     for card in jogos:
         status = card.select_one(".jogo__transmissao--broadcast")

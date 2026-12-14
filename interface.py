@@ -142,6 +142,14 @@ st.markdown(
             color: #dfe22b;
         }
         
+        div[data-testid="stAlertContentSuccess"] p {
+            color: #35c212;
+        }
+        
+        div[data-testid="stAlertContentError"] p {
+            color: #c41823;
+        }
+        
         .stFormSubmitButton button {
             background-color: var(--acao-fundo);
             color: white;
